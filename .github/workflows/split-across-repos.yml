@@ -1,0 +1,106 @@
+name: 'Download 16GB GGUF & Split Across 4 Repos'
+on:
+  workflow_dispatch:
+jobs:
+  multi-repo-split:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main repo (just for git config)
+        uses: actions/checkout@v4
+
+      - name: Download 16GB GGUF
+        run: |
+          wget --progress=bar:force -O model.gguf "https://hf-mirror.com/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf"
+
+      - name: Get exact file size (bytes)
+        id: size
+        run: |
+          SIZE=$(stat -c%s model.gguf)
+          PART_SIZE=$((SIZE / 4))
+          echo "SIZE=$SIZE" >> $GITHUB_ENV
+          echo "PART_SIZE=$PART_SIZE" >> $GITHUB_ENV
+
+      - name: Split into 4 raw parts (each ~4GB)
+        run: |
+          split -b ${{ env.PART_SIZE }} model.gguf part_
+          # This creates part_aa, part_ab, part_ac, part_ad
+
+      - name: Split each part into 200MB chunks (for easy download)
+        run: |
+          mkdir chunks_repo1 chunks_repo2 chunks_repo3 chunks_repo4
+          # part_aa -> repo1
+          split -b 200M part_aa chunks_repo1/chunk_
+          # part_ab -> repo2
+          split -b 200M part_ab chunks_repo2/chunk_
+          # part_ac -> repo3
+          split -b 200M part_ac chunks_repo3/chunk_
+          # part_ad -> repo4
+          split -b 200M part_ad chunks_repo4/chunk_
+
+      - name: Prepare each repository with a README
+        run: |
+          for i in 1 2 3 4; do
+            echo "# Part $i of gemma-4-26B-A4B-it-UD-Q4_K_M.gguf" > chunks_repo$i/README.md
+            echo "To reassemble this part with the others:" >> chunks_repo$i/README.md
+            echo "\`\`\`bash" >> chunks_repo$i/README.md
+            echo "cat chunk.* > part_$i.raw" >> chunks_repo$i/README.md
+            echo "\`\`\`" >> chunks_repo$i/README.md
+          done
+
+      - name: Push chunks to repo1
+        env:
+          PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd chunks_repo1
+          git init
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin https://mndrb:$PAT@github.com/mndrb/gemma-part1.git
+          git add .
+          git commit -m "Add part1 chunks (200MB each)"
+          git branch -M main
+          git push -u origin main --force
+
+      - name: Push chunks to repo2
+        env:
+          PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd chunks_repo2
+          git init
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin https://mndrb:$PAT@github.com/mndrb/gemma-part2.git
+          git add .
+          git commit -m "Add part2 chunks (200MB each)"
+          git branch -M main
+          git push -u origin main --force
+
+      - name: Push chunks to repo3
+        env:
+          PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd chunks_repo3
+          git init
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin https://mndrb:$PAT@github.com/mndrb/gemma-part3.git
+          git add .
+          git commit -m "Add part3 chunks (200MB each)"
+          git branch -M main
+          git push -u origin main --force
+
+      - name: Push chunks to repo4
+        env:
+          PAT: ${{ secrets.GH_PAT }}
+        run: |
+          cd chunks_repo4
+          git init
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin https://mndrb:$PAT@github.com/mndrb/gemma-part4.git
+          git add .
+          git commit -m "Add part4 chunks (200MB each)"
+          git branch -M main
+          git push -u origin main --force
